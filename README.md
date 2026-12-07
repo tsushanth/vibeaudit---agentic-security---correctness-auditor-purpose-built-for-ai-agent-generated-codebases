@@ -41,6 +41,11 @@ python -m vibeaudit scan --path <directory> --commit HEAD
 - `--path` — directory to scan (default: `.`)
 - `--commit` — commit to diff/read the message from, for the intent check
   (default: `HEAD`). Ignored if `--path` isn't inside a git repo.
+- `--staged` — use the staged diff (`git diff --cached`) instead of a commit
+  for the intent check. The static checks still scan the whole `--path`
+  directory, not just staged files.
+- `--message` — intended commit message for the intent check with
+  `--staged`. Without it, the intent check is skipped with a warning.
 - `--format text|json` — output format (default: `text`)
 
 Exit code is `1` if any findings were reported, `0` otherwise (so it's
@@ -49,6 +54,18 @@ usable as a CI gate).
 The intent check requires `ANTHROPIC_API_KEY` to be set in the environment.
 If it isn't set (or the target directory isn't a git repo), that one check
 is skipped with a warning on stderr — the other three checks still run.
+
+### As a pre-commit hook
+
+A minimal `.git/hooks/pre-commit` (make it executable). A pre-commit hook
+does not see the commit message, so here only the static checks gate the
+commit; pass `--message` yourself to also run the intent check on the
+staged changes.
+
+```sh
+#!/bin/sh
+python -m vibeaudit scan --path . --staged
+```
 
 ## Try it on the bundled fixtures
 

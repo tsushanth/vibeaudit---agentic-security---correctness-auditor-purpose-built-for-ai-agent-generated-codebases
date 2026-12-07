@@ -1,4 +1,4 @@
-"""Entry point: `python -m vibeaudit scan [--path PATH] [--commit COMMIT] [--format text|json]`."""
+"""Entry point: `python -m vibeaudit scan [--path PATH] [--commit COMMIT | --staged --message MSG] [--format text|json]`."""
 
 import argparse
 import sys
@@ -18,6 +18,17 @@ def build_parser():
     scan = subparsers.add_parser("scan", help="scan a directory / commit")
     scan.add_argument("--path", default=".", help="directory to scan (default: current directory)")
     scan.add_argument("--commit", default="HEAD", help="commit to use for the intent check (default: HEAD)")
+    scan.add_argument(
+        "--staged",
+        action="store_true",
+        help="use the staged diff (git diff --cached) for the intent check, e.g. in a "
+             "pre-commit hook; the static checks still scan the whole --path directory",
+    )
+    scan.add_argument(
+        "--message",
+        help="intended commit message for the intent check with --staged "
+             "(without it, the intent check is skipped)",
+    )
     scan.add_argument("--format", choices=["text", "json"], default="text", help="output format")
 
     return parser
@@ -29,10 +40,16 @@ def run_scan(args):
     findings.extend(secrets.check(args.path))
     findings.extend(iac.check(args.path))
 
-    if git_utils.is_git_repo(args.path):
+    if args.staged and not args.message:
+        print("warning: skipping intent check, --staged requires --message", file=sys.stderr)
+    elif git_utils.is_git_repo(args.path):
         try:
-            message = git_utils.get_commit_message(args.commit, args.path)
-            diff = git_utils.get_commit_diff(args.commit, args.path)
+            if args.staged:
+                message = args.message
+                diff = git_utils.get_staged_diff(args.path)
+            else:
+                message = git_utils.get_commit_message(args.commit, args.path)
+                diff = git_utils.get_commit_diff(args.commit, args.path)
             findings.extend(intent.check(message, diff))
         except intent.IntentCheckSkipped as e:
             print(f"warning: skipping intent check ({e})", file=sys.stderr)
