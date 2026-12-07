@@ -1,4 +1,4 @@
-"""Finding data model and text/JSON rendering for scan results."""
+"""Finding data model and text/JSON/SARIF rendering for scan results."""
 
 import json
 from dataclasses import asdict, dataclass
@@ -35,3 +35,36 @@ def render_text(findings: List[Finding]) -> str:
 def render_json(findings: List[Finding]) -> str:
     findings = sorted(findings, key=_sort_key)
     return json.dumps([asdict(f) for f in findings], indent=2)
+
+
+_SARIF_LEVELS = {"high": "error", "medium": "warning", "low": "note"}
+
+
+def render_sarif(findings: List[Finding]) -> str:
+    """Render findings as a SARIF 2.1.0 document (e.g. for GitHub code scanning)."""
+    findings = sorted(findings, key=_sort_key)
+    categories = sorted({f.category for f in findings})
+    results = []
+    for f in findings:
+        location = {"artifactLocation": {"uri": f.file.replace("\\", "/")}}
+        if f.line is not None and f.line >= 1:
+            location["region"] = {"startLine": f.line}
+        results.append({
+            "ruleId": f.category,
+            "ruleIndex": categories.index(f.category),
+            "level": _SARIF_LEVELS.get(f.severity, "warning"),
+            "message": {"text": f.message},
+            "locations": [{"physicalLocation": location}],
+        })
+    doc = {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {"driver": {
+                "name": "vibeaudit",
+                "rules": [{"id": c, "shortDescription": {"text": c}} for c in categories],
+            }},
+            "results": results,
+        }],
+    }
+    return json.dumps(doc, indent=2)
