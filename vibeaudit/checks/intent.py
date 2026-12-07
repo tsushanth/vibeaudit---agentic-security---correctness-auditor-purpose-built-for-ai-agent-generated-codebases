@@ -5,6 +5,7 @@ claims to do" is a semantic judgment, not a regex or a registry lookup."""
 
 import json
 import os
+import re
 
 _SYSTEM_PROMPT = """You are a meticulous code reviewer looking for \
 silently-wrong logic: code that would pass a casual test suite but \
@@ -20,6 +21,44 @@ DEFAULT_MODEL = "claude-sonnet-5"
 
 class IntentCheckSkipped(Exception):
     """Raised when the intent check cannot run and should be skipped."""
+
+
+_FENCE_RE = re.compile(r"^```[\w-]*[ \t]*\n(.*?)\n?```$", re.DOTALL)
+
+
+def _parse_response(text):
+    """Parse the model's reply into a list of finding dicts.
+
+    Tolerates a surrounding markdown code fence and prose around the JSON
+    array. Raises IntentCheckSkipped rather than returning [] when the reply
+    can't be understood, so an unparseable reply never looks like a pass."""
+    if not isinstance(text, str) or not text.strip():
+        raise IntentCheckSkipped("model returned an empty reply")
+
+    s = text.strip()
+    fence = _FENCE_RE.match(s)
+    if fence:
+        s = fence.group(1).strip()
+
+    try:
+        items = json.loads(s)
+    except json.JSONDecodeError:
+        # Fall back to the first '[' that starts a decodable JSON value.
+        items = None
+        decoder = json.JSONDecoder()
+        start = s.find("[")
+        while start != -1:
+            try:
+                items, _ = decoder.raw_decode(s, start)
+                break
+            except json.JSONDecodeError:
+                start = s.find("[", start + 1)
+        if items is None:
+            raise IntentCheckSkipped("could not parse model reply as JSON")
+
+    if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+        raise IntentCheckSkipped("model reply was not a JSON list of objects")
+    return items
 
 
 def check(commit_message, diff_text, model=None):
@@ -56,13 +95,10 @@ def check(commit_message, diff_text, model=None):
         block.text for block in response.content if getattr(block, "type", None) == "text"
     )
 
-    try:
-        items = json.loads(text)
-    except (json.JSONDecodeError, TypeError):
-        return []
+    items = _parse_response(text)
 
     findings = []
-    for item in items or []:
+    for item in items:
         findings.append(Finding(
             category="intent",
             severity="medium",

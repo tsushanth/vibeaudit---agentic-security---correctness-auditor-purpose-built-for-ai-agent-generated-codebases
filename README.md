@@ -81,8 +81,9 @@ pytest tests/
 
 Covers the three static checks (packages, secrets, IaC) against both
 fixtures, with the npm/PyPI registry lookups mocked so the suite runs
-offline. The intent check calls a real LLM and is verified manually (see
-above) rather than by an automated test.
+offline. The intent check's reply parsing is tested offline with a stubbed
+client; its end-to-end judgment calls a real LLM and is verified manually
+(see above).
 
 ## Layout
 
