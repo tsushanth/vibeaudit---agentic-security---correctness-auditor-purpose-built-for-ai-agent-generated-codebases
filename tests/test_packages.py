@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from vibeaudit.checks import packages
@@ -35,3 +36,45 @@ def test_clean_commit_has_no_findings():
         pypi_exists=fake_pypi_exists,
     )
     assert findings == []
+
+
+def _check_package_json(tmp_path, deps):
+    (tmp_path / "package.json").write_text(json.dumps({"dependencies": deps}))
+    looked_up = []
+
+    def npm_exists(name):
+        looked_up.append(name)
+        return False  # every lookup is a 404
+
+    findings = packages.check(tmp_path, npm_exists=npm_exists)
+    return looked_up, findings
+
+
+def test_non_registry_specs_are_not_looked_up(tmp_path):
+    looked_up, findings = _check_package_json(tmp_path, {
+        "ws-pkg": "workspace:*",
+        "local": "file:../local",
+        "linked": "link:../linked",
+        "gitdep": "git+https://example.com/org/repo.git",
+        "ghdep": "github:org/repo",
+        "shorthand": "org/repo#main",
+        "tarball": "https://example.com/pkg.tgz",
+    })
+    assert looked_up == []
+    assert findings == []
+
+
+def test_npm_alias_looks_up_real_target(tmp_path):
+    looked_up, findings = _check_package_json(tmp_path, {
+        "foo": "npm:lodash@4",
+        "bar": "npm:@scope/real@^1.0.0",
+    })
+    assert looked_up == ["lodash", "@scope/real"]
+    assert len(findings) == 2
+
+
+def test_semver_dependency_still_flagged_on_404(tmp_path):
+    looked_up, findings = _check_package_json(tmp_path, {"made-up-pkg": "^1.2.3"})
+    assert looked_up == ["made-up-pkg"]
+    assert len(findings) == 1
+    assert "made-up-pkg" in findings[0].message

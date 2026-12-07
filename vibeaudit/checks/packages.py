@@ -46,6 +46,31 @@ def _pypi_exists(name):
         return True
 
 
+# Specs that resolve outside the npm registry, so a registry 404 means nothing.
+_NON_REGISTRY_PREFIXES = (
+    "file:", "link:", "workspace:", "portal:",
+    "git+", "git:", "github:", "gitlab:", "bitbucket:", "gist:",
+    "http://", "https://",
+    "./", "../", "~/", "/",
+)
+
+
+def _npm_target_name(name, spec):
+    """Return the registry name to look up for a dependency, or None to skip it."""
+    if not isinstance(spec, str):
+        return name
+    spec = spec.strip()
+    if spec.startswith("npm:"):
+        target = spec[4:]
+        at = target.find("@", 1)  # index 1 skips the leading "@" of a scoped name
+        return target[:at] if at != -1 else target
+    if spec.startswith(_NON_REGISTRY_PREFIXES):
+        return None
+    if "/" in spec:  # owner/repo GitHub shorthand; semver ranges never contain "/"
+        return None
+    return name
+
+
 def _parse_package_json(path):
     try:
         data = json.loads(path.read_text())
@@ -53,7 +78,10 @@ def _parse_package_json(path):
         return []
     names = []
     for key in ("dependencies", "devDependencies"):
-        names.extend((data.get(key) or {}).keys())
+        for name, spec in (data.get(key) or {}).items():
+            target = _npm_target_name(name, spec)
+            if target:
+                names.append(target)
     return names
 
 
