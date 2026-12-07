@@ -1,4 +1,4 @@
-"""Entry point: `python -m vibeaudit scan [--path PATH] [--commit COMMIT | --staged --message MSG] [--format text|json]`."""
+"""Entry point: `python -m vibeaudit scan [--path PATH] [--commit COMMIT | --staged --message MSG] [--format text|json|sarif]`."""
 
 import argparse
 import sys
@@ -29,7 +29,7 @@ def build_parser():
         help="intended commit message for the intent check with --staged "
              "(without it, the intent check is skipped)",
     )
-    scan.add_argument("--format", choices=["text", "json"], default="text", help="output format")
+    scan.add_argument("--format", choices=["text", "json", "sarif"], default="text", help="output format")
 
     return parser
 
@@ -60,6 +60,8 @@ def run_scan(args):
 
     if args.format == "json":
         print(report.render_json(findings))
+    elif args.format == "sarif":
+        print(report.render_sarif(findings))
     else:
         print(report.render_text(findings))
 
