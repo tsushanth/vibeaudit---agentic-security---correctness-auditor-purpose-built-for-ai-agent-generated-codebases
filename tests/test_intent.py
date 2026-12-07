@@ -72,5 +72,5 @@ def test_cli_warns_on_unparseable_reply(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(git_utils, "get_commit_message", lambda c, p: "fix bug")
     monkeypatch.setattr(git_utils, "get_commit_diff", lambda c, p: "+x")
 
-    cli.run_scan(Namespace(path=str(tmp_path), commit="HEAD", format="text"))
+    cli.run_scan(Namespace(path=str(tmp_path), commit="HEAD", format="text", staged=False, message=None))
     assert "skipping intent check" in capsys.readouterr().err
