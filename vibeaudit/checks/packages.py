@@ -10,12 +10,14 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ..report import Finding
 
 NPM_REGISTRY = "https://registry.npmjs.org/{name}"
 PYPI_REGISTRY = "https://pypi.org/pypi/{name}/json"
+_MAX_WORKERS = 8  # caps concurrent registry requests to stay clear of rate limits
 
 _REQ_LINE_RE = re.compile(r"^\s*([A-Za-z0-9_.\-]+)")
 
@@ -97,7 +99,22 @@ def _parse_requirements_txt(path):
     return names
 
 
+def _missing(names, exists, max_workers):
+    """Return the names `exists` rejects, deduplicated, in first-seen order."""
+    unique = list(dict.fromkeys(names))
+    if max_workers > 1 and len(unique) > 1:
+        with ThreadPoolExecutor(max_workers=min(max_workers, len(unique))) as pool:
+            results = list(pool.map(exists, unique))  # map keeps input order
+    else:
+        results = [exists(name) for name in unique]
+    return [name for name, ok in zip(unique, results) if not ok]
+
+
 def check(path, npm_exists=None, pypi_exists=None):
+    # Built-in registry lookups run concurrently; injected callables (tests)
+    # run sequentially in order, so they need not be thread-safe.
+    npm_workers = 1 if npm_exists else _MAX_WORKERS
+    pypi_workers = 1 if pypi_exists else _MAX_WORKERS
     npm_exists = npm_exists or _npm_exists
     pypi_exists = pypi_exists or _pypi_exists
     root = Path(path)
@@ -105,24 +122,23 @@ def check(path, npm_exists=None, pypi_exists=None):
 
     pkg_json = root / "package.json"
     if pkg_json.is_file():
-        for name in _parse_package_json(pkg_json):
-            if not npm_exists(name):
-                findings.append(Finding(
-                    category="hallucinated-package",
-                    severity="high",
-                    file="package.json",
-                    message=f'npm package "{name}" does not exist on the npm registry',
-                ))
+        for name in _missing(_parse_package_json(pkg_json), npm_exists, npm_workers):
+            findings.append(Finding(
+                category="hallucinated-package",
+                severity="high",
+                file="package.json",
+                message=f'npm package "{name}" does not exist on the npm registry',
+            ))
 
     requirements_txt = root / "requirements.txt"
     if requirements_txt.is_file():
-        for name in _parse_requirements_txt(requirements_txt):
-            if not pypi_exists(name):
-                findings.append(Finding(
-                    category="hallucinated-package",
-                    severity="high",
-                    file="requirements.txt",
-                    message=f'PyPI package "{name}" does not exist on PyPI',
-                ))
+        names = _parse_requirements_txt(requirements_txt)
+        for name in _missing(names, pypi_exists, pypi_workers):
+            findings.append(Finding(
+                category="hallucinated-package",
+                severity="high",
+                file="requirements.txt",
+                message=f'PyPI package "{name}" does not exist on PyPI',
+            ))
 
     return findings
