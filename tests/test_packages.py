@@ -78,3 +78,28 @@ def test_semver_dependency_still_flagged_on_404(tmp_path):
     assert looked_up == ["made-up-pkg"]
     assert len(findings) == 1
     assert "made-up-pkg" in findings[0].message
+
+
+def test_inconclusive_lookups_warn_without_findings(tmp_path, capsys):
+    (tmp_path / "package.json").write_text(json.dumps({"dependencies": {"a": "^1", "b": "^2"}}))
+    (tmp_path / "requirements.txt").write_text("requests\n")
+    findings = packages.check(
+        tmp_path,
+        npm_exists=lambda name: None,
+        pypi_exists=lambda name: None,
+    )
+    assert findings == []
+    err = capsys.readouterr().err
+    assert err.count("warning:") == 1
+    assert "could not verify 3 dependencies" in err
+    assert "2 on npm" in err
+    assert "1 on PyPI" in err
+
+
+def test_no_warning_when_lookups_succeed(capsys):
+    packages.check(
+        FIXTURES / "demo_bad_commit",
+        npm_exists=fake_npm_exists,
+        pypi_exists=fake_pypi_exists,
+    )
+    assert capsys.readouterr().err == ""

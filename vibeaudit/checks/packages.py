@@ -7,6 +7,7 @@ dependency actually exists on npm / PyPI.
 
 import json
 import re
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,6 +21,8 @@ PYPI_REGISTRY = "https://pypi.org/pypi/{name}/json"
 _REQ_LINE_RE = re.compile(r"^\s*([A-Za-z0-9_.\-]+)")
 
 
+# Lookup helpers return True/False for a definite answer and None when the
+# registry couldn't be reached or gave an inconclusive response.
 def _npm_exists(name):
     url = NPM_REGISTRY.format(name=urllib.parse.quote(name))
     try:
@@ -28,9 +31,9 @@ def _npm_exists(name):
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return False
-        return True  # inconclusive response, don't report a false positive
+        return None  # inconclusive response
     except Exception:
-        return True  # network unavailable, don't report a false positive
+        return None  # network unavailable
 
 
 def _pypi_exists(name):
@@ -41,9 +44,9 @@ def _pypi_exists(name):
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return False
-        return True
+        return None
     except Exception:
-        return True
+        return None
 
 
 # Specs that resolve outside the npm registry, so a registry 404 means nothing.
@@ -102,11 +105,15 @@ def check(path, npm_exists=None, pypi_exists=None):
     pypi_exists = pypi_exists or _pypi_exists
     root = Path(path)
     findings = []
+    unverified = {}
 
     pkg_json = root / "package.json"
     if pkg_json.is_file():
         for name in _parse_package_json(pkg_json):
-            if not npm_exists(name):
+            exists = npm_exists(name)
+            if exists is None:
+                unverified["npm"] = unverified.get("npm", 0) + 1
+            elif not exists:
                 findings.append(Finding(
                     category="hallucinated-package",
                     severity="high",
@@ -117,12 +124,25 @@ def check(path, npm_exists=None, pypi_exists=None):
     requirements_txt = root / "requirements.txt"
     if requirements_txt.is_file():
         for name in _parse_requirements_txt(requirements_txt):
-            if not pypi_exists(name):
+            exists = pypi_exists(name)
+            if exists is None:
+                unverified["PyPI"] = unverified.get("PyPI", 0) + 1
+            elif not exists:
                 findings.append(Finding(
                     category="hallucinated-package",
                     severity="high",
                     file="requirements.txt",
                     message=f'PyPI package "{name}" does not exist on PyPI',
                 ))
+
+    if unverified:
+        total = sum(unverified.values())
+        detail = ", ".join(f"{n} on {registry}" for registry, n in unverified.items())
+        noun = "dependency" if total == 1 else "dependencies"
+        print(
+            f"warning: could not verify {total} {noun} ({detail}); registry lookup "
+            "failed, so the hallucinated-package check is incomplete",
+            file=sys.stderr,
+        )
 
     return findings
