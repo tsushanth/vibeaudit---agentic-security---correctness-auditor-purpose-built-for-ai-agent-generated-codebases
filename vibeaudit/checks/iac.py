@@ -4,7 +4,10 @@ buckets, Kubernetes root or privileged containers."""
 import re
 from pathlib import Path
 
-from ..report import Finding
+from ..report import Finding, is_ignored
+
+# Number of findings skipped via `vibeaudit:ignore` during the last check() call.
+suppressed_count = 0
 
 _SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv"}
 
@@ -36,12 +39,17 @@ _K8S_PATTERNS = [
 
 
 def _scan_lines(file_path, root, patterns):
+    global suppressed_count
     findings = []
     rel = str(file_path.relative_to(root))
     text = file_path.read_text(errors="ignore")
     for lineno, line in enumerate(text.splitlines(), start=1):
+        ignored = is_ignored(line)
         for pattern, message in patterns:
             if pattern.search(line):
+                if ignored:
+                    suppressed_count += 1
+                    continue
                 findings.append(Finding(
                     category="iac",
                     severity="high",
@@ -53,6 +61,8 @@ def _scan_lines(file_path, root, patterns):
 
 
 def check(path):
+    global suppressed_count
+    suppressed_count = 0
     root = Path(path)
     findings = []
     for file_path in root.rglob("*"):

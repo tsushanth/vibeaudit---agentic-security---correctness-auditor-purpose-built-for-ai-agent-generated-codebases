@@ -51,6 +51,13 @@ python -m vibeaudit scan --path <directory> --commit HEAD
 Exit code is `1` if any findings were reported, `0` otherwise (so it's
 usable as a CI gate).
 
+To accept a reviewed false positive from the secrets or IaC check (a test
+fixture, a docs example, a deliberately public resource), add a comment
+containing `vibeaudit:ignore` on the same line, e.g.
+`cidr_blocks = ["0.0.0.0/0"] # vibeaudit:ignore`. Findings on that line are
+not reported, but the number suppressed is printed to stderr so
+suppressions stay visible.
+
 The intent check requires `ANTHROPIC_API_KEY` to be set in the environment.
 If it isn't set (or the target directory isn't a git repo), that one check
 is skipped with a warning on stderr — the other three checks still run.

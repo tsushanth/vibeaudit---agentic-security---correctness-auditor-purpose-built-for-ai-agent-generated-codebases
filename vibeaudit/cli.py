@@ -39,6 +39,9 @@ def run_scan(args):
     findings.extend(packages.check(args.path))
     findings.extend(secrets.check(args.path))
     findings.extend(iac.check(args.path))
+    suppressed = secrets.suppressed_count + iac.suppressed_count
+    if suppressed:
+        print(f"note: {suppressed} finding(s) suppressed by vibeaudit:ignore", file=sys.stderr)
 
     if args.staged and not args.message:
         print("warning: skipping intent check, --staged requires --message", file=sys.stderr)
