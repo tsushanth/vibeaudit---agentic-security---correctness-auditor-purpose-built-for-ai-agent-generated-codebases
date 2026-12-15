@@ -78,3 +78,32 @@ def test_semver_dependency_still_flagged_on_404(tmp_path):
     assert looked_up == ["made-up-pkg"]
     assert len(findings) == 1
     assert "made-up-pkg" in findings[0].message
+
+
+def test_nested_manifests_are_checked_and_node_modules_skipped(tmp_path):
+    (tmp_path / "frontend").mkdir()
+    (tmp_path / "frontend" / "package.json").write_text(
+        json.dumps({"dependencies": {"vibeaudit-fake-front": "^1.0.0"}})
+    )
+    (tmp_path / "backend").mkdir()
+    (tmp_path / "backend" / "requirements.txt").write_text("vibeaudit-fake-back==1.0\n")
+    vendored = tmp_path / "frontend" / "node_modules" / "dep"
+    vendored.mkdir(parents=True)
+    (vendored / "package.json").write_text(
+        json.dumps({"dependencies": {"vibeaudit-fake-vendored": "^1.0.0"}})
+    )
+    npm_looked_up, pypi_looked_up = [], []
+
+    def npm_exists(name):
+        npm_looked_up.append(name)
+        return fake_npm_exists(name)
+
+    def pypi_exists(name):
+        pypi_looked_up.append(name)
+        return fake_pypi_exists(name)
+
+    findings = packages.check(tmp_path, npm_exists=npm_exists, pypi_exists=pypi_exists)
+
+    assert npm_looked_up == ["vibeaudit-fake-front"]
+    assert pypi_looked_up == ["vibeaudit-fake-back"]
+    assert sorted(f.file for f in findings) == ["backend/requirements.txt", "frontend/package.json"]

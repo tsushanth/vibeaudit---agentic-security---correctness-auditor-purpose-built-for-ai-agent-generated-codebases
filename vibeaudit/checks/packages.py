@@ -1,8 +1,9 @@
 """Slopsquatting check: flags dependencies that don't exist on their registry.
 
 AI coding agents sometimes hallucinate plausible-sounding package names.
-This check reads package.json / requirements.txt and confirms every
-dependency actually exists on npm / PyPI.
+This check reads every package.json / requirements.txt under --path
+(skipping node_modules, .git, virtualenvs and __pycache__) and confirms
+every dependency actually exists on npm / PyPI.
 """
 
 import json
@@ -13,6 +14,7 @@ import urllib.request
 from pathlib import Path
 
 from ..report import Finding
+from .secrets import _SKIP_DIRS
 
 NPM_REGISTRY = "https://registry.npmjs.org/{name}"
 PYPI_REGISTRY = "https://pypi.org/pypi/{name}/json"
@@ -97,31 +99,39 @@ def _parse_requirements_txt(path):
     return names
 
 
+def _find_manifests(root, filename):
+    """Yield (path, relative posix path) for each manifest, skipping vendored dirs."""
+    for file_path in sorted(root.rglob(filename)):
+        rel = file_path.relative_to(root)
+        if any(part in _SKIP_DIRS for part in rel.parts):
+            continue
+        if file_path.is_file():
+            yield file_path, rel.as_posix()
+
+
 def check(path, npm_exists=None, pypi_exists=None):
     npm_exists = npm_exists or _npm_exists
     pypi_exists = pypi_exists or _pypi_exists
     root = Path(path)
     findings = []
 
-    pkg_json = root / "package.json"
-    if pkg_json.is_file():
+    for pkg_json, rel in _find_manifests(root, "package.json"):
         for name in _parse_package_json(pkg_json):
             if not npm_exists(name):
                 findings.append(Finding(
                     category="hallucinated-package",
                     severity="high",
-                    file="package.json",
+                    file=rel,
                     message=f'npm package "{name}" does not exist on the npm registry',
                 ))
 
-    requirements_txt = root / "requirements.txt"
-    if requirements_txt.is_file():
+    for requirements_txt, rel in _find_manifests(root, "requirements.txt"):
         for name in _parse_requirements_txt(requirements_txt):
             if not pypi_exists(name):
                 findings.append(Finding(
                     category="hallucinated-package",
                     severity="high",
-                    file="requirements.txt",
+                    file=rel,
                     message=f'PyPI package "{name}" does not exist on PyPI',
                 ))
 
