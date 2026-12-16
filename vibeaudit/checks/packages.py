@@ -2,7 +2,8 @@
 
 AI coding agents sometimes hallucinate plausible-sounding package names.
 This check reads package.json / requirements.txt and confirms every
-dependency actually exists on npm / PyPI.
+dependency actually exists on npm / PyPI. It also flags names one typo away
+from a very popular package (possible typosquats), without any network call.
 """
 
 import json
@@ -47,6 +48,67 @@ def _pypi_exists(name):
         return None
     except Exception:
         return None
+
+
+POPULAR_NPM = (
+    "react", "react-dom", "express", "lodash", "axios", "moment", "chalk",
+    "commander", "debug", "dotenv", "typescript", "webpack", "babel-core",
+    "eslint", "prettier", "jest", "mocha", "chai", "vue", "angular", "next",
+    "nuxt", "svelte", "jquery", "underscore", "async", "request", "uuid",
+    "yargs", "glob", "rimraf", "mkdirp", "minimist", "semver", "colors",
+    "body-parser", "cors", "mongoose", "redux", "react-redux", "react-router",
+    "socket.io", "node-fetch", "cross-env", "nodemon", "inquirer", "bluebird",
+    "rxjs", "classnames", "styled-components", "tailwindcss", "vite",
+)
+
+POPULAR_PYPI = (
+    "requests", "numpy", "pandas", "django", "flask", "scipy", "matplotlib",
+    "boto3", "botocore", "urllib3", "setuptools", "certifi", "idna", "six",
+    "python-dateutil", "pyyaml", "cryptography", "pytest", "jinja2", "click",
+    "pillow", "sqlalchemy", "fastapi", "pydantic", "uvicorn", "aiohttp",
+    "httpx", "beautifulsoup4", "lxml", "scikit-learn", "tensorflow", "torch",
+    "keras", "selenium", "pymongo", "psycopg2", "redis", "celery", "gunicorn",
+    "werkzeug", "openai", "anthropic", "transformers", "tqdm", "colorama",
+    "packaging", "attrs", "protobuf", "grpcio", "paramiko", "simplejson",
+)
+
+_TYPOSQUAT_MIN_LEN = 5  # short names collide with legitimate packages too often
+
+
+def _normalize(name):
+    return name.lower().replace("_", "-")
+
+
+def _edit_distance(a, b):
+    """Damerau-Levenshtein (optimal string alignment) distance."""
+    prev2, prev = None, list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        cur = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                cur[j] = min(cur[j], prev2[j - 2] + 1)
+        prev2, prev = prev, cur
+    return prev[len(b)]
+
+
+def _typosquat_finding(name, popular, file, registry):
+    """Return a Finding if `name` is one edit away from a popular package."""
+    norm = _normalize(name)
+    normalized = [_normalize(p) for p in popular]
+    if len(norm) < _TYPOSQUAT_MIN_LEN or norm in normalized:
+        return None
+    for target, candidate in zip(popular, normalized):
+        if abs(len(candidate) - len(norm)) <= 1 and _edit_distance(norm, candidate) == 1:
+            return Finding(
+                category="typosquat-suspect",
+                severity="medium",
+                file=file,
+                message=f'{registry} package "{name}" is one typo away from popular '
+                        f'package "{target}"; possible typosquat',
+            )
+    return None
 
 
 # Specs that resolve outside the npm registry, so a registry 404 means nothing.
@@ -110,6 +172,9 @@ def check(path, npm_exists=None, pypi_exists=None):
     pkg_json = root / "package.json"
     if pkg_json.is_file():
         for name in _parse_package_json(pkg_json):
+            suspect = _typosquat_finding(name, POPULAR_NPM, "package.json", "npm")
+            if suspect:
+                findings.append(suspect)
             exists = npm_exists(name)
             if exists is None:
                 unverified["npm"] = unverified.get("npm", 0) + 1
@@ -124,6 +189,9 @@ def check(path, npm_exists=None, pypi_exists=None):
     requirements_txt = root / "requirements.txt"
     if requirements_txt.is_file():
         for name in _parse_requirements_txt(requirements_txt):
+            suspect = _typosquat_finding(name, POPULAR_PYPI, "requirements.txt", "PyPI")
+            if suspect:
+                findings.append(suspect)
             exists = pypi_exists(name)
             if exists is None:
                 unverified["PyPI"] = unverified.get("PyPI", 0) + 1
