@@ -6,6 +6,13 @@ from typing import List, Optional
 
 _SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
+IGNORE_MARKER = "vibeaudit:ignore"
+
+
+def is_ignored(line: str) -> bool:
+    """True if a source line carries the inline `vibeaudit:ignore` marker."""
+    return IGNORE_MARKER in line
+
 
 @dataclass
 class Finding:

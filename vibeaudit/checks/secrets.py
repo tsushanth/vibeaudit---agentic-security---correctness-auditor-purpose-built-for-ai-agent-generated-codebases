@@ -5,7 +5,10 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from ..report import Finding
+from ..report import Finding, is_ignored
+
+# Number of findings skipped via `vibeaudit:ignore` during the last check() call.
+suppressed_count = 0
 
 _SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv"}
 
@@ -35,45 +38,58 @@ def _shannon_entropy(value):
     return -sum((n / length) * math.log2(n / length) for n in counts.values())
 
 
-def _scan_file(file_path, root):
+def _scan_line(line, rel, lineno):
     findings = []
-    try:
-        text = file_path.read_text(errors="ignore")
-    except OSError:
+    for label, pattern in _PATTERNS:
+        if pattern.search(line):
+            findings.append(Finding(
+                category="secret",
+                severity="high",
+                file=rel,
+                line=lineno,
+                message=f"hardcoded {label} detected",
+            ))
+    if findings:
         return findings
 
-    rel = str(file_path.relative_to(root))
-    for lineno, line in enumerate(text.splitlines(), start=1):
-        matched_specific = False
-        for label, pattern in _PATTERNS:
-            if pattern.search(line):
-                findings.append(Finding(
-                    category="secret",
-                    severity="high",
-                    file=rel,
-                    line=lineno,
-                    message=f"hardcoded {label} detected",
-                ))
-                matched_specific = True
-        if matched_specific:
+    for match in _ASSIGNMENT_RE.finditer(line):
+        value = match.group(2)
+        if _PLACEHOLDER_RE.match(value):
             continue
-
-        for match in _ASSIGNMENT_RE.finditer(line):
-            value = match.group(2)
-            if _PLACEHOLDER_RE.match(value):
-                continue
-            if _shannon_entropy(value) >= _ENTROPY_THRESHOLD:
-                findings.append(Finding(
-                    category="secret",
-                    severity="medium",
-                    file=rel,
-                    line=lineno,
-                    message=f"hardcoded {match.group(1)} with high-entropy value",
-                ))
+        if _shannon_entropy(value) >= _ENTROPY_THRESHOLD:
+            findings.append(Finding(
+                category="secret",
+                severity="medium",
+                file=rel,
+                line=lineno,
+                message=f"hardcoded {match.group(1)} with high-entropy value",
+            ))
     return findings
 
 
+def _scan_file(file_path, root):
+    """Return (findings, suppressed) for one file. Findings on lines carrying
+    the `vibeaudit:ignore` marker are counted in `suppressed` instead."""
+    findings = []
+    suppressed = 0
+    try:
+        text = file_path.read_text(errors="ignore")
+    except OSError:
+        return findings, suppressed
+
+    rel = str(file_path.relative_to(root))
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        line_findings = _scan_line(line, rel, lineno)
+        if line_findings and is_ignored(line):
+            suppressed += len(line_findings)
+        else:
+            findings.extend(line_findings)
+    return findings, suppressed
+
+
 def check(path):
+    global suppressed_count
+    suppressed_count = 0
     root = Path(path)
     findings = []
     for file_path in root.rglob("*"):
@@ -81,5 +97,7 @@ def check(path):
             continue
         if any(part in _SKIP_DIRS for part in file_path.parts):
             continue
-        findings.extend(_scan_file(file_path, root))
+        file_findings, suppressed = _scan_file(file_path, root)
+        findings.extend(file_findings)
+        suppressed_count += suppressed
     return findings
