@@ -80,6 +80,40 @@ def test_semver_dependency_still_flagged_on_404(tmp_path):
     assert "made-up-pkg" in findings[0].message
 
 
+def test_duplicate_names_looked_up_once_and_findings_keep_manifest_order(tmp_path):
+    (tmp_path / "package.json").write_text(json.dumps({
+        "dependencies": {"zeta": "^1", "alpha": "^1", "dup-alias": "npm:zeta@1"},
+        "devDependencies": {"mid": "^1", "alpha": "^2"},
+    }))
+    (tmp_path / "requirements.txt").write_text("zz\naa\nzz==1.0\n")
+    npm_calls, pypi_calls = [], []
+
+    def npm_exists(name):
+        npm_calls.append(name)
+        return False
+
+    def pypi_exists(name):
+        pypi_calls.append(name)
+        return False
+
+    findings = packages.check(tmp_path, npm_exists=npm_exists, pypi_exists=pypi_exists)
+    assert npm_calls == ["zeta", "alpha", "mid"]
+    assert pypi_calls == ["zz", "aa"]
+    assert [f.message.split('"')[1] for f in findings] == ["zeta", "alpha", "mid", "zz", "aa"]
+
+
+def test_pooled_lookups_run_concurrently_and_keep_input_order():
+    import threading
+
+    barrier = threading.Barrier(3, timeout=5)  # only passes if 3 lookups overlap
+
+    def exists(name):
+        barrier.wait()
+        return name != "b"
+
+    assert packages._missing(["a", "b", "c", "b"], exists, max_workers=8) == ["b"]
+
+
 def test_inconclusive_lookups_warn_without_findings(tmp_path, capsys):
     (tmp_path / "package.json").write_text(json.dumps({"dependencies": {"a": "^1", "b": "^2"}}))
     (tmp_path / "requirements.txt").write_text("requests\n")
