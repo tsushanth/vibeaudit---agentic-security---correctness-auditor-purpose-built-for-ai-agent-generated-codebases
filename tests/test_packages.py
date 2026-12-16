@@ -137,3 +137,52 @@ def test_no_warning_when_lookups_succeed(capsys):
         pypi_exists=fake_pypi_exists,
     )
     assert capsys.readouterr().err == ""
+
+
+def _typosquat_findings(tmp_path, pkg_deps=None, requirements=None):
+    if pkg_deps is not None:
+        (tmp_path / "package.json").write_text(json.dumps({"dependencies": pkg_deps}))
+    if requirements is not None:
+        (tmp_path / "requirements.txt").write_text(requirements)
+    findings = packages.check(
+        tmp_path, npm_exists=lambda n: True, pypi_exists=lambda n: True
+    )
+    return [f for f in findings if f.category == "typosquat-suspect"]
+
+
+def test_typosquat_flags_near_miss_pypi_name(tmp_path):
+    findings = _typosquat_findings(tmp_path, requirements="reqeusts==2.31.0\n")
+    assert len(findings) == 1
+    assert findings[0].severity == "medium"
+    assert findings[0].file == "requirements.txt"
+    assert '"requests"' in findings[0].message
+
+
+def test_typosquat_flags_near_miss_npm_name(tmp_path):
+    findings = _typosquat_findings(tmp_path, pkg_deps={"expresss": "^4.0.0"})
+    assert len(findings) == 1
+    assert findings[0].file == "package.json"
+    assert '"express"' in findings[0].message
+
+
+def test_typosquat_ignores_exact_and_unrelated_names(tmp_path):
+    findings = _typosquat_findings(
+        tmp_path,
+        pkg_deps={"express": "^4.0.0", "lodash": "^4.0.0", "zod": "^3.0.0"},
+        requirements="requests\nflask\nPyYAML\nmy-internal-tool\n",
+    )
+    assert findings == []
+
+
+def test_typosquat_allows_known_legitimate_near_neighbours(tmp_path):
+    findings = _typosquat_findings(
+        tmp_path,
+        pkg_deps={"preact": "^10.0.0", "color": "^4.0.0", "tslint": "^6.0.0"},
+        requirements="psycopg[binary]>=3.1\nJinja==1.2\nscapy\n",
+    )
+    assert findings == []
+
+
+def test_typosquat_skips_short_names(tmp_path):
+    # "vuex" is one edit from "vue" but too short to flag reliably.
+    assert _typosquat_findings(tmp_path, pkg_deps={"vuex": "^4.0.0"}) == []
