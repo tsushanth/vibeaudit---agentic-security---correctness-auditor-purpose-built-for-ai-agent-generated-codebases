@@ -74,6 +74,20 @@ POPULAR_PYPI = (
 
 _TYPOSQUAT_MIN_LEN = 5  # short names collide with legitimate packages too often
 
+# Real, widely used packages that happen to sit one edit away from a popular
+# name. They are never flagged as typosquats. Keep entries normalized.
+KNOWN_LEGIT_NPM = frozenset({
+    "preact",   # react
+    "color",    # colors
+    "tslint",   # eslint
+})
+
+KNOWN_LEGIT_PYPI = frozenset({
+    "psycopg",  # psycopg2 (psycopg 3)
+    "jinja",    # jinja2
+    "scapy",    # scipy
+})
+
 
 def _normalize(name):
     return name.lower().replace("_", "-")
@@ -93,11 +107,11 @@ def _edit_distance(a, b):
     return prev[len(b)]
 
 
-def _typosquat_finding(name, popular, file, registry):
+def _typosquat_finding(name, popular, file, registry, known_legit=frozenset()):
     """Return a Finding if `name` is one edit away from a popular package."""
     norm = _normalize(name)
     normalized = [_normalize(p) for p in popular]
-    if len(norm) < _TYPOSQUAT_MIN_LEN or norm in normalized:
+    if len(norm) < _TYPOSQUAT_MIN_LEN or norm in normalized or norm in known_legit:
         return None
     for target, candidate in zip(popular, normalized):
         if abs(len(candidate) - len(norm)) <= 1 and _edit_distance(norm, candidate) == 1:
@@ -172,7 +186,9 @@ def check(path, npm_exists=None, pypi_exists=None):
     pkg_json = root / "package.json"
     if pkg_json.is_file():
         for name in _parse_package_json(pkg_json):
-            suspect = _typosquat_finding(name, POPULAR_NPM, "package.json", "npm")
+            suspect = _typosquat_finding(
+                name, POPULAR_NPM, "package.json", "npm", KNOWN_LEGIT_NPM
+            )
             if suspect:
                 findings.append(suspect)
             exists = npm_exists(name)
@@ -189,7 +205,9 @@ def check(path, npm_exists=None, pypi_exists=None):
     requirements_txt = root / "requirements.txt"
     if requirements_txt.is_file():
         for name in _parse_requirements_txt(requirements_txt):
-            suspect = _typosquat_finding(name, POPULAR_PYPI, "requirements.txt", "PyPI")
+            suspect = _typosquat_finding(
+                name, POPULAR_PYPI, "requirements.txt", "PyPI", KNOWN_LEGIT_PYPI
+            )
             if suspect:
                 findings.append(suspect)
             exists = pypi_exists(name)

@@ -140,6 +140,15 @@ def test_typosquat_ignores_exact_and_unrelated_names(tmp_path):
     assert findings == []
 
 
+def test_typosquat_allows_known_legitimate_near_neighbours(tmp_path):
+    findings = _typosquat_findings(
+        tmp_path,
+        pkg_deps={"preact": "^10.0.0", "color": "^4.0.0", "tslint": "^6.0.0"},
+        requirements="psycopg[binary]>=3.1\nJinja==1.2\nscapy\n",
+    )
+    assert findings == []
+
+
 def test_typosquat_skips_short_names(tmp_path):
     # "vuex" is one edit from "vue" but too short to flag reliably.
     assert _typosquat_findings(tmp_path, pkg_deps={"vuex": "^4.0.0"}) == []
