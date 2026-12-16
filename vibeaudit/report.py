@@ -23,6 +23,11 @@ class Finding:
     line: Optional[int] = None
 
 
+def at_or_above(finding: Finding, threshold: str) -> bool:
+    """True if the finding's severity is at least `threshold` (unknown severities count as high)."""
+    return _SEVERITY_ORDER.get(finding.severity, 0) <= _SEVERITY_ORDER[threshold]
+
+
 def _sort_key(finding: Finding):
     return (_SEVERITY_ORDER.get(finding.severity, 99), finding.category, finding.file, finding.line or 0)
 

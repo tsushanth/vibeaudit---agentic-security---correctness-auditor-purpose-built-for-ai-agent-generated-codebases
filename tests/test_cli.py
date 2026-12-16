@@ -1,4 +1,4 @@
-from vibeaudit import cli, git_utils
+from vibeaudit import cli, git_utils, report
 from vibeaudit.checks import iac, intent, packages, secrets
 
 
@@ -42,3 +42,25 @@ def test_default_uses_commit(monkeypatch):
     _stub(monkeypatch, calls)
     assert cli.main(["scan"]) == 0
     assert calls == [("commit msg", "COMMIT DIFF")]
+
+
+def _with_finding(monkeypatch, severity):
+    _stub(monkeypatch, [])
+    finding = report.Finding(category="secret", severity=severity, file="a.py", message="entropy match", line=1)
+    monkeypatch.setattr(secrets, "check", lambda path: [finding])
+
+
+def test_fail_on_high_ignores_medium_but_still_prints(monkeypatch, capsys):
+    _with_finding(monkeypatch, "medium")
+    assert cli.main(["scan", "--fail-on", "high"]) == 0
+    assert "entropy match" in capsys.readouterr().out
+
+
+def test_default_fails_on_any_finding(monkeypatch):
+    _with_finding(monkeypatch, "medium")
+    assert cli.main(["scan"]) == 1
+
+
+def test_fail_on_high_fails_on_high(monkeypatch):
+    _with_finding(monkeypatch, "high")
+    assert cli.main(["scan", "--fail-on", "high"]) == 1

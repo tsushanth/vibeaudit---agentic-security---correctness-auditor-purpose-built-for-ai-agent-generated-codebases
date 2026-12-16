@@ -48,8 +48,12 @@ python -m vibeaudit scan --path <directory> --commit HEAD
   `--staged`. Without it, the intent check is skipped with a warning.
 - `--format text|json` — output format (default: `text`)
 
-Exit code is `1` if any findings were reported, `0` otherwise (so it's
-usable as a CI gate).
+- `--fail-on high|medium|low` — minimum severity that makes the scan fail
+  (default: `low`, i.e. any finding). All findings are still reported.
+
+Exit code is `1` if any finding at or above the `--fail-on` severity was
+reported, `0` otherwise (so it's usable as a CI gate). For example,
+`--fail-on high` blocks only on high-severity findings.
 
 To accept a reviewed false positive from the secrets or IaC check (a test
 fixture, a docs example, a deliberately public resource), add a comment
