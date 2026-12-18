@@ -9,6 +9,7 @@ call.
 """
 
 import json
+import os
 import re
 import sys
 import urllib.error
@@ -181,14 +182,24 @@ def _parse_requirements_txt(path):
     return names
 
 
-def _find_manifests(root, filename):
-    """Yield (path, relative posix path) for each manifest, skipping vendored dirs."""
-    for file_path in sorted(root.rglob(filename)):
-        rel = file_path.relative_to(root)
-        if any(part in _SKIP_DIRS for part in rel.parts):
-            continue
-        if file_path.is_file():
-            yield file_path, rel.as_posix()
+def _find_manifests(root, filenames):
+    """Return {filename: [(path, relative posix path), ...]} in sorted path order.
+
+    Walks the tree once and prunes vendored dirs (_SKIP_DIRS) before
+    descending, so node_modules/.venv/.git contents are never listed.
+    """
+    found = {name: [] for name in filenames}
+    for dirpath, dirnames, files in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
+        for name in filenames:
+            if name in files:
+                file_path = Path(dirpath) / name
+                if file_path.is_file():
+                    found[name].append(file_path)
+    return {
+        name: [(p, p.relative_to(root).as_posix()) for p in sorted(paths)]
+        for name, paths in found.items()
+    }
 
 
 def _lookup(names, exists, max_workers):
@@ -217,8 +228,9 @@ def check(path, npm_exists=None, pypi_exists=None):
     root = Path(path)
     findings = []
     unverified = {}
+    manifests = _find_manifests(root, ("package.json", "requirements.txt"))
 
-    for pkg_json, rel in _find_manifests(root, "package.json"):
+    for pkg_json, rel in manifests["package.json"]:
         for name, exists in _lookup(_parse_package_json(pkg_json), npm_exists, npm_workers):
             suspect = _typosquat_finding(
                 name, POPULAR_NPM, rel, "npm", KNOWN_LEGIT_NPM
@@ -235,7 +247,7 @@ def check(path, npm_exists=None, pypi_exists=None):
                     message=f'npm package "{name}" does not exist on the npm registry',
                 ))
 
-    for requirements_txt, rel in _find_manifests(root, "requirements.txt"):
+    for requirements_txt, rel in manifests["requirements.txt"]:
         names = _parse_requirements_txt(requirements_txt)
         for name, exists in _lookup(names, pypi_exists, pypi_workers):
             suspect = _typosquat_finding(
