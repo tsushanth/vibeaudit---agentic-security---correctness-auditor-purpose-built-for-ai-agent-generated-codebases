@@ -1,4 +1,4 @@
-"""Entry point: `python -m vibeaudit scan [--path PATH] [--commit COMMIT | --staged --message MSG] [--format text|json|sarif]`."""
+"""Entry point: `python -m vibeaudit scan [--path PATH] [--commit COMMIT | --staged --message MSG] [--format text|json|sarif] [--fail-on high|medium|low]`."""
 
 import argparse
 import sys
@@ -30,6 +30,13 @@ def build_parser():
              "(without it, the intent check is skipped)",
     )
     scan.add_argument("--format", choices=["text", "json", "sarif"], default="text", help="output format")
+    scan.add_argument(
+        "--fail-on",
+        choices=["high", "medium", "low"],
+        default="low",
+        help="exit 1 only if a finding is at or above this severity (default: low, i.e. any "
+             "finding); all findings are still reported",
+    )
 
     return parser
 
@@ -68,7 +75,7 @@ def run_scan(args):
     else:
         print(report.render_text(findings))
 
-    return 1 if findings else 0
+    return 1 if any(report.at_or_above(f, args.fail_on) for f in findings) else 0
 
 
 def main(argv=None):
