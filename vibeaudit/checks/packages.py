@@ -1,12 +1,15 @@
 """Slopsquatting check: flags dependencies that don't exist on their registry.
 
 AI coding agents sometimes hallucinate plausible-sounding package names.
-This check reads package.json / requirements.txt and confirms every
-dependency actually exists on npm / PyPI. It also flags names one typo away
-from a very popular package (possible typosquats), without any network call.
+This check reads every package.json / requirements.txt under --path
+(skipping node_modules, .git, virtualenvs and __pycache__) and confirms
+every dependency actually exists on npm / PyPI. It also flags names one typo
+away from a very popular package (possible typosquats), without any network
+call.
 """
 
 import json
+import os
 import re
 import sys
 import urllib.error
@@ -16,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ..report import Finding
+from .secrets import _SKIP_DIRS
 
 NPM_REGISTRY = "https://registry.npmjs.org/{name}"
 PYPI_REGISTRY = "https://pypi.org/pypi/{name}/json"
@@ -178,6 +182,26 @@ def _parse_requirements_txt(path):
     return names
 
 
+def _find_manifests(root, filenames):
+    """Return {filename: [(path, relative posix path), ...]} in sorted path order.
+
+    Walks the tree once and prunes vendored dirs (_SKIP_DIRS) before
+    descending, so node_modules/.venv/.git contents are never listed.
+    """
+    found = {name: [] for name in filenames}
+    for dirpath, dirnames, files in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
+        for name in filenames:
+            if name in files:
+                file_path = Path(dirpath) / name
+                if file_path.is_file():
+                    found[name].append(file_path)
+    return {
+        name: [(p, p.relative_to(root).as_posix()) for p in sorted(paths)]
+        for name, paths in found.items()
+    }
+
+
 def _lookup(names, exists, max_workers):
     """Return (name, result) pairs for the deduplicated names, in first-seen order."""
     unique = list(dict.fromkeys(names))
@@ -204,12 +228,12 @@ def check(path, npm_exists=None, pypi_exists=None):
     root = Path(path)
     findings = []
     unverified = {}
+    manifests = _find_manifests(root, ("package.json", "requirements.txt"))
 
-    pkg_json = root / "package.json"
-    if pkg_json.is_file():
+    for pkg_json, rel in manifests["package.json"]:
         for name, exists in _lookup(_parse_package_json(pkg_json), npm_exists, npm_workers):
             suspect = _typosquat_finding(
-                name, POPULAR_NPM, "package.json", "npm", KNOWN_LEGIT_NPM
+                name, POPULAR_NPM, rel, "npm", KNOWN_LEGIT_NPM
             )
             if suspect:
                 findings.append(suspect)
@@ -219,16 +243,15 @@ def check(path, npm_exists=None, pypi_exists=None):
                 findings.append(Finding(
                     category="hallucinated-package",
                     severity="high",
-                    file="package.json",
+                    file=rel,
                     message=f'npm package "{name}" does not exist on the npm registry',
                 ))
 
-    requirements_txt = root / "requirements.txt"
-    if requirements_txt.is_file():
+    for requirements_txt, rel in manifests["requirements.txt"]:
         names = _parse_requirements_txt(requirements_txt)
         for name, exists in _lookup(names, pypi_exists, pypi_workers):
             suspect = _typosquat_finding(
-                name, POPULAR_PYPI, "requirements.txt", "PyPI", KNOWN_LEGIT_PYPI
+                name, POPULAR_PYPI, rel, "PyPI", KNOWN_LEGIT_PYPI
             )
             if suspect:
                 findings.append(suspect)
@@ -238,7 +261,7 @@ def check(path, npm_exists=None, pypi_exists=None):
                 findings.append(Finding(
                     category="hallucinated-package",
                     severity="high",
-                    file="requirements.txt",
+                    file=rel,
                     message=f'PyPI package "{name}" does not exist on PyPI',
                 ))
 

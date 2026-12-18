@@ -80,6 +80,58 @@ def test_semver_dependency_still_flagged_on_404(tmp_path):
     assert "made-up-pkg" in findings[0].message
 
 
+def test_nested_manifests_are_checked_and_node_modules_skipped(tmp_path):
+    (tmp_path / "frontend").mkdir()
+    (tmp_path / "frontend" / "package.json").write_text(
+        json.dumps({"dependencies": {"vibeaudit-fake-front": "^1.0.0"}})
+    )
+    (tmp_path / "backend").mkdir()
+    (tmp_path / "backend" / "requirements.txt").write_text("vibeaudit-fake-back==1.0\n")
+    vendored = tmp_path / "frontend" / "node_modules" / "dep"
+    vendored.mkdir(parents=True)
+    (vendored / "package.json").write_text(
+        json.dumps({"dependencies": {"vibeaudit-fake-vendored": "^1.0.0"}})
+    )
+    npm_looked_up, pypi_looked_up = [], []
+
+    def npm_exists(name):
+        npm_looked_up.append(name)
+        return fake_npm_exists(name)
+
+    def pypi_exists(name):
+        pypi_looked_up.append(name)
+        return fake_pypi_exists(name)
+
+    findings = packages.check(tmp_path, npm_exists=npm_exists, pypi_exists=pypi_exists)
+
+    assert npm_looked_up == ["vibeaudit-fake-front"]
+    assert pypi_looked_up == ["vibeaudit-fake-back"]
+    assert sorted(f.file for f in findings) == ["backend/requirements.txt", "frontend/package.json"]
+
+
+def test_manifest_walk_prunes_skipped_dirs_before_descending(tmp_path, monkeypatch):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "package.json").write_text("{}")
+    (tmp_path / "app" / "requirements.txt").write_text("")
+    for skipped in ("node_modules", ".venv", ".git"):
+        (tmp_path / "app" / skipped / "deep").mkdir(parents=True)
+        (tmp_path / "app" / skipped / "deep" / "package.json").write_text("{}")
+    visited = []
+    real_walk = packages.os.walk
+
+    def recording_walk(top, *args, **kwargs):
+        for entry in real_walk(top, *args, **kwargs):
+            visited.append(Path(entry[0]).relative_to(tmp_path).as_posix())
+            yield entry
+
+    monkeypatch.setattr(packages.os, "walk", recording_walk)
+    manifests = packages._find_manifests(tmp_path, ("package.json", "requirements.txt"))
+
+    assert sorted(visited) == [".", "app"]  # one pass, skipped dirs never entered
+    assert [rel for _, rel in manifests["package.json"]] == ["app/package.json"]
+    assert [rel for _, rel in manifests["requirements.txt"]] == ["app/requirements.txt"]
+
+
 def test_duplicate_names_looked_up_once_and_findings_keep_manifest_order(tmp_path):
     (tmp_path / "package.json").write_text(json.dumps({
         "dependencies": {"zeta": "^1", "alpha": "^1", "dup-alias": "npm:zeta@1"},
