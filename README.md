@@ -8,9 +8,10 @@ Code, Cursor, etc.) are known to produce:
 - **Hardcoded secrets** — AWS keys, private key headers, Slack/GitHub
   tokens, and other high-entropy credential-shaped strings committed to
   source.
-- **Insecure IaC defaults** — open security groups (`0.0.0.0/0`), public S3
-  bucket ACLs (Terraform), and root/privileged containers (Kubernetes
-  manifests).
+- **Insecure IaC defaults** — open security groups (`0.0.0.0/0`, `::/0`),
+  public S3 bucket ACLs and `publicly_accessible = true` databases
+  (Terraform), and root/privileged containers, `allowPrivilegeEscalation`,
+  `hostNetwork` and `hostPID` (Kubernetes manifests).
 - **Intent-violating logic** — code whose behavior contradicts what its own
   commit message or docstring says it should do (via one Claude API call;
   the only check that needs semantic judgment rather than a pattern match).

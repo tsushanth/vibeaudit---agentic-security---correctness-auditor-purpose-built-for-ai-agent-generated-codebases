@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from vibeaudit.checks import iac
 
 FIXTURES = Path(__file__).parent.parent / "vibeaudit" / "fixtures"
@@ -30,3 +32,43 @@ def test_ignore_marker_suppresses_iac_finding(tmp_path):
 def test_clean_commit_has_no_findings():
     findings = iac.check(FIXTURES / "demo_clean_commit")
     assert findings == []
+
+
+# (file name, insecure line, safe line, expected message fragment)
+_NEW_RULES = [
+    ("a.tf", 'ipv6_cidr_blocks = ["::/0"]', 'ipv6_cidr_blocks = ["2001:db8::/32"]', "::/0"),
+    ("a.tf", "publicly_accessible = true", "publicly_accessible = false", "publicly accessible"),
+    ("p.yaml", "  hostNetwork: true", "  hostNetwork: false", "hostNetwork"),
+    ("p.yaml", "  hostPID: true", "  hostPID: false", "hostPID"),
+    ("p.yaml", "  allowPrivilegeEscalation: true", "  allowPrivilegeEscalation: false",
+     "privilege escalation"),
+]
+
+
+def _write(tmp_path, name, line):
+    prefix = "kind: Pod\nspec:\n" if name.endswith(".yaml") else 'resource "x" "y" {\n'
+    (tmp_path / name).write_text(prefix + line + "\n")
+    return prefix.count("\n") + 1
+
+
+@pytest.mark.parametrize("name,bad,good,needle", _NEW_RULES)
+def test_new_rule_flags_insecure_line(tmp_path, name, bad, good, needle):
+    lineno = _write(tmp_path, name, bad)
+    findings = iac.check(tmp_path)
+    assert len(findings) == 1
+    f = findings[0]
+    assert (f.category, f.severity, f.file, f.line) == ("iac", "high", name, lineno)
+    assert needle in f.message
+
+
+@pytest.mark.parametrize("name,bad,good,needle", _NEW_RULES)
+def test_new_rule_skips_safe_line(tmp_path, name, bad, good, needle):
+    _write(tmp_path, name, good)
+    assert iac.check(tmp_path) == []
+
+
+@pytest.mark.parametrize("name,bad,good,needle", _NEW_RULES)
+def test_new_rule_respects_ignore_marker(tmp_path, name, bad, good, needle):
+    _write(tmp_path, name, bad + "  # vibeaudit:ignore")
+    assert iac.check(tmp_path) == []
+    assert iac.suppressed_count == 1
