@@ -32,3 +32,31 @@ def test_secret_without_marker_still_flagged(tmp_path):
 def test_clean_commit_has_no_findings():
     findings = secrets.check(FIXTURES / "demo_clean_commit")
     assert findings == []
+
+
+# Dummy high-entropy value built at runtime so secret scanners don't flag it.
+_FAKE_VALUE = "sk" + "A1b2C3d4E5f6" * 2
+
+
+def test_prefixed_quoted_assignment_flagged(tmp_path):
+    (tmp_path / "a.py").write_text(f'OPENAI_API_KEY = "{_FAKE_VALUE}"\nDB_PASSWORD="{_FAKE_VALUE}"\n')
+    findings = secrets.check(tmp_path)
+    assert [(f.line, f.severity) for f in findings] == [(1, "medium"), (2, "medium")]
+
+
+def test_unquoted_env_line_flagged_only_in_env_files():
+    line = f"SECRET_KEY={_FAKE_VALUE}"
+    assert [f.severity for f in secrets._scan_line(line, ".env", 1, env_file=True)] == ["medium"]
+    assert secrets._scan_line(line, "settings.py", 1, env_file=False) == []
+
+
+def test_env_file_detection():
+    for name in (".env", ".env.local", ".env.production"):
+        assert secrets._is_env_file(Path(name))
+    for name in (".env.example", ".env.sample", "settings.py", "env.txt"):
+        assert not secrets._is_env_file(Path(name))
+
+
+def test_placeholder_values_ignored():
+    assert secrets._scan_line("OPENAI_API_KEY=your_api_key_here_please", ".env", 1, env_file=True) == []
+    assert secrets._scan_line('STRIPE_SECRET_KEY = "your_stripe_secret_key"', "a.py", 1) == []

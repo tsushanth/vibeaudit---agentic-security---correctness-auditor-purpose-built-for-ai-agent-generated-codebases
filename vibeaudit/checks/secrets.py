@@ -19,9 +19,22 @@ _PATTERNS = [
     ("github token", re.compile(r"gh[pousr]_[A-Za-z0-9]{36,}")),
 ]
 
-_ASSIGNMENT_RE = re.compile(
-    r"""(?i)\b(api[_-]?key|secret|password|passwd|token|access[_-]?key)\b\s*[:=]\s*["']([^"']{16,})["']"""
+# Variable name containing a secret keyword, optionally with `_`/`-` separated
+# prefixes or suffixes (OPENAI_API_KEY, DB_PASSWORD, SECRET_KEY).
+_NAME = (
+    r"\b(?:[A-Za-z0-9]+[_-])*"
+    r"(api[_-]?key|secret|password|passwd|token|access[_-]?key)"
+    r"(?:[_-][A-Za-z0-9]+)*\b"
 )
+
+_ASSIGNMENT_RE = re.compile(rf"""(?i){_NAME}\s*[:=]\s*["']([^"']{{16,}})["']""")
+
+# Unquoted NAME=value lines; only applied to .env files.
+_ENV_ASSIGNMENT_RE = re.compile(
+    rf"""(?i)^\s*(?:export\s+)?{_NAME}\s*=\s*([^\s"'#]{{16,}})\s*(?:#.*)?$"""
+)
+
+_ENV_TEMPLATE_NAMES = {".env.example", ".env.sample"}
 
 _PLACEHOLDER_RE = re.compile(
     r"(?i)^(changeme|your[_-].*|example.*|xxx+|placeholder.*|\.\.\.|<.*>|\$\{.*\}|none|null|test.*)$"
@@ -38,7 +51,14 @@ def _shannon_entropy(value):
     return -sum((n / length) * math.log2(n / length) for n in counts.values())
 
 
-def _scan_line(line, rel, lineno):
+def _is_env_file(file_path):
+    name = file_path.name
+    if name in _ENV_TEMPLATE_NAMES:
+        return False
+    return name == ".env" or name.startswith(".env.")
+
+
+def _scan_line(line, rel, lineno, env_file=False):
     findings = []
     for label, pattern in _PATTERNS:
         if pattern.search(line):
@@ -52,7 +72,10 @@ def _scan_line(line, rel, lineno):
     if findings:
         return findings
 
-    for match in _ASSIGNMENT_RE.finditer(line):
+    matches = list(_ASSIGNMENT_RE.finditer(line))
+    if env_file and not matches:
+        matches = list(_ENV_ASSIGNMENT_RE.finditer(line))
+    for match in matches:
         value = match.group(2)
         if _PLACEHOLDER_RE.match(value):
             continue
@@ -78,8 +101,9 @@ def _scan_file(file_path, root):
         return findings, suppressed
 
     rel = str(file_path.relative_to(root))
+    env_file = _is_env_file(file_path)
     for lineno, line in enumerate(text.splitlines(), start=1):
-        line_findings = _scan_line(line, rel, lineno)
+        line_findings = _scan_line(line, rel, lineno, env_file)
         if line_findings and is_ignored(line):
             suppressed += len(line_findings)
         else:
