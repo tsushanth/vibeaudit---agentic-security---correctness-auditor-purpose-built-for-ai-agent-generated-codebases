@@ -8,9 +8,10 @@ Code, Cursor, etc.) are known to produce:
 - **Hardcoded secrets** — AWS keys, private key headers, Slack/GitHub
   tokens, and other high-entropy credential-shaped strings committed to
   source.
-- **Insecure IaC defaults** — open security groups (`0.0.0.0/0`), public S3
-  bucket ACLs (Terraform), and root/privileged containers (Kubernetes
-  manifests).
+- **Insecure IaC defaults** — open security groups (`0.0.0.0/0`, `::/0`),
+  public S3 bucket ACLs and `publicly_accessible = true` databases
+  (Terraform), and root/privileged containers, `allowPrivilegeEscalation`,
+  `hostNetwork` and `hostPID` (Kubernetes manifests).
 
   The secrets and IaC scans never descend into `node_modules`, `.venv`,
   `venv`, `.git` or `__pycache__`, and skip binary files (a NUL byte in the

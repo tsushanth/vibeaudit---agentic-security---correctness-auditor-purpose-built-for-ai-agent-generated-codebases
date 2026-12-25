@@ -81,15 +81,24 @@ def check(commit_message, diff_text, model=None):
     client = anthropic.Anthropic(api_key=api_key)
     model = model or os.environ.get("VIBEAUDIT_MODEL", DEFAULT_MODEL)
 
-    response = client.messages.create(
-        model=model,
-        max_tokens=1024,
-        system=_SYSTEM_PROMPT,
-        messages=[{
-            "role": "user",
-            "content": f"Commit message:\n{commit_message}\n\nDiff:\n{diff_text}",
-        }],
-    )
+    try:
+        response = client.messages.create(
+            model=model,
+            max_tokens=1024,
+            system=_SYSTEM_PROMPT,
+            messages=[{
+                "role": "user",
+                "content": f"Commit message:\n{commit_message}\n\nDiff:\n{diff_text}",
+            }],
+        )
+    except getattr(anthropic, "APIError", ()) as e:
+        # Report only the error type and status code: the exception text
+        # could echo request details, and must never leak the API key.
+        reason = f"Claude API call failed: {type(e).__name__}"
+        status = getattr(e, "status_code", None)
+        if status is not None:
+            reason += f" (status {status})"
+        raise IntentCheckSkipped(reason) from e
 
     text = "".join(
         block.text for block in response.content if getattr(block, "type", None) == "text"
