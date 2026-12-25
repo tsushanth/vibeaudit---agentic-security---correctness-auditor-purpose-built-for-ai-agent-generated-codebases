@@ -162,7 +162,7 @@ def _parse_package_json(path):
     except (OSError, json.JSONDecodeError):
         return []
     names = []
-    for key in ("dependencies", "devDependencies"):
+    for key in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
         for name, spec in (data.get(key) or {}).items():
             target = _npm_target_name(name, spec)
             if target:
