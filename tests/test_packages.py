@@ -154,6 +154,26 @@ def test_duplicate_names_looked_up_once_and_findings_keep_manifest_order(tmp_pat
     assert [f.message.split('"')[1] for f in findings] == ["zeta", "alpha", "mid", "zz", "aa"]
 
 
+def test_peer_and_optional_dependencies_are_checked_once(tmp_path):
+    (tmp_path / "package.json").write_text(json.dumps({
+        "dependencies": {"real": "^1", "shared-ghost": "^1"},
+        "peerDependencies": {"peer-ghost": "*", "shared-ghost": "^1"},
+        "optionalDependencies": {"optional-ghost": "^2", "local": "file:../local"},
+    }))
+    npm_calls = []
+
+    def npm_exists(name):
+        npm_calls.append(name)
+        return name == "real"
+
+    findings = packages.check(tmp_path, npm_exists=npm_exists, pypi_exists=lambda n: True)
+    assert npm_calls == ["real", "shared-ghost", "peer-ghost", "optional-ghost"]
+    missing = [f for f in findings if f.category == "hallucinated-package"]
+    assert [f.message.split('"')[1] for f in missing] == [
+        "shared-ghost", "peer-ghost", "optional-ghost",
+    ]
+
+
 def test_pooled_lookups_run_concurrently_and_keep_input_order():
     import threading
 
