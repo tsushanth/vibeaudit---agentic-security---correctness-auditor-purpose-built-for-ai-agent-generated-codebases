@@ -20,11 +20,13 @@ _PATTERNS = [
 ]
 
 # Variable name containing a secret keyword, optionally with `_`/`-` separated
-# prefixes or suffixes (OPENAI_API_KEY, DB_PASSWORD, SECRET_KEY).
+# prefixes (OPENAI_API_KEY, DB_PASSWORD). Only known secret suffixes are allowed
+# (SECRET_KEY, CLIENT_SECRET_TOKEN), so names that describe a secret rather than
+# hold one (TOKEN_URL, PASSWORD_RESET_PATH, SECRET_NAME) don't match.
 _NAME = (
     r"\b(?:[A-Za-z0-9]+[_-])*"
     r"(api[_-]?key|secret|password|passwd|token|access[_-]?key)"
-    r"(?:[_-][A-Za-z0-9]+)*\b"
+    r"(?:[_-](?:key|secret|token))?\b"
 )
 
 _ASSIGNMENT_RE = re.compile(rf"""(?i){_NAME}\s*[:=]\s*["']([^"']{{16,}})["']""")

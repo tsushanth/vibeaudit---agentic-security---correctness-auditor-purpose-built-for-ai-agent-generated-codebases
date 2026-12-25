@@ -57,6 +57,23 @@ def test_env_file_detection():
         assert not secrets._is_env_file(Path(name))
 
 
+def test_names_describing_secrets_not_flagged():
+    lines = [
+        'TOKEN_URL = "https://oauth2.googleapis.com/token"',
+        'PASSWORD_RESET_PATH = "/account/password/reset/confirm"',
+        'SECRET_NAME = "prod-db-credentials-v2"',
+        f'API_KEY_HEADER = "{_FAKE_VALUE}"',
+    ]
+    for line in lines:
+        assert secrets._scan_line(line, "a.py", 1) == []
+    assert secrets._scan_line(f"TOKEN_URL={_FAKE_VALUE}", ".env", 1, env_file=True) == []
+
+
+def test_known_secret_suffix_still_flagged():
+    line = f'CLIENT_SECRET_TOKEN = "{_FAKE_VALUE}"'
+    assert [f.severity for f in secrets._scan_line(line, "a.py", 1)] == ["medium"]
+
+
 def test_placeholder_values_ignored():
     assert secrets._scan_line("OPENAI_API_KEY=your_api_key_here_please", ".env", 1, env_file=True) == []
     assert secrets._scan_line('STRIPE_SECRET_KEY = "your_stripe_secret_key"', "a.py", 1) == []
