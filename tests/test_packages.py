@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from vibeaudit.checks import packages
 
 FIXTURES = Path(__file__).parent.parent / "vibeaudit" / "fixtures"
@@ -238,3 +240,39 @@ def test_typosquat_allows_known_legitimate_near_neighbours(tmp_path):
 def test_typosquat_skips_short_names(tmp_path):
     # "vuex" is one edit from "vue" but too short to flag reliably.
     assert _typosquat_findings(tmp_path, pkg_deps={"vuex": "^4.0.0"}) == []
+
+
+def test_pyproject_missing_packages_are_flagged(tmp_path):
+    pytest.importorskip("tomllib")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "demo"\n'
+        'dependencies = ["requests>=2", "fake-core-pkg ; python_version>\'3.8\'"]\n'
+        "[project.optional-dependencies]\n"
+        'dev = ["pytest", "fake_dev_pkg[extra]==1.0"]\n'
+    )
+    looked_up = []
+
+    def pypi(name):
+        looked_up.append(name)
+        return fake_pypi_exists(name)
+
+    findings = packages.check(tmp_path, npm_exists=fake_npm_exists, pypi_exists=pypi)
+    assert looked_up == ["requests", "fake-core-pkg", "pytest", "fake_dev_pkg"]
+    assert [(f.category, f.severity, f.file) for f in findings] == [
+        ("hallucinated-package", "high", "pyproject.toml"),
+        ("hallucinated-package", "high", "pyproject.toml"),
+    ]
+    assert '"fake-core-pkg"' in findings[0].message
+    assert '"fake_dev_pkg"' in findings[1].message
+
+
+def test_malformed_pyproject_is_ignored(tmp_path):
+    (tmp_path / "pyproject.toml").write_text('[project\ndependencies = ["fake-pkg"\n')
+    looked_up = []
+
+    def pypi(name):
+        looked_up.append(name)
+        return False
+
+    assert packages.check(tmp_path, npm_exists=fake_npm_exists, pypi_exists=pypi) == []
+    assert looked_up == []
