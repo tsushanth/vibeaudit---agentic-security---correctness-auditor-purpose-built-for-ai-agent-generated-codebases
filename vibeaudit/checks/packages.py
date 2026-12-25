@@ -1,7 +1,8 @@
 """Slopsquatting check: flags dependencies that don't exist on their registry.
 
 AI coding agents sometimes hallucinate plausible-sounding package names.
-This check reads every package.json / requirements.txt under --path
+This check reads every package.json / requirements.txt / pyproject.toml
+([project] dependencies and optional-dependencies) under --path
 (skipping node_modules, .git, virtualenvs and __pycache__) and confirms
 every dependency actually exists on npm / PyPI. It also flags names one typo
 away from a very popular package (possible typosquats), without any network
@@ -182,6 +183,40 @@ def _parse_requirements_txt(path):
     return names
 
 
+def _parse_pyproject(path):
+    """Return names from [project] dependencies and optional-dependencies.
+
+    Needs the stdlib tomllib (Python 3.11+); returns [] without it or when
+    the file is unreadable or malformed. [tool.poetry] tables are ignored.
+    """
+    try:
+        import tomllib
+    except ImportError:
+        return []
+    try:
+        data = tomllib.loads(path.read_text())
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return []
+    project = data.get("project")
+    if not isinstance(project, dict):
+        return []
+    specs = []
+    deps = project.get("dependencies")
+    if isinstance(deps, list):
+        specs.extend(deps)
+    optional = project.get("optional-dependencies")
+    if isinstance(optional, dict):
+        for group in optional.values():
+            if isinstance(group, list):
+                specs.extend(group)
+    names = []
+    for spec in specs:
+        match = _REQ_LINE_RE.match(spec) if isinstance(spec, str) else None
+        if match:
+            names.append(match.group(1))
+    return names
+
+
 def _find_manifests(root, filenames):
     """Return {filename: [(path, relative posix path), ...]} in sorted path order.
 
@@ -228,7 +263,9 @@ def check(path, npm_exists=None, pypi_exists=None):
     root = Path(path)
     findings = []
     unverified = {}
-    manifests = _find_manifests(root, ("package.json", "requirements.txt"))
+    manifests = _find_manifests(
+        root, ("package.json", "requirements.txt", "pyproject.toml")
+    )
 
     for pkg_json, rel in manifests["package.json"]:
         for name, exists in _lookup(_parse_package_json(pkg_json), npm_exists, npm_workers):
@@ -247,8 +284,11 @@ def check(path, npm_exists=None, pypi_exists=None):
                     message=f'npm package "{name}" does not exist on the npm registry',
                 ))
 
-    for requirements_txt, rel in manifests["requirements.txt"]:
-        names = _parse_requirements_txt(requirements_txt)
+    python_manifests = [
+        (_parse_requirements_txt, entry) for entry in manifests["requirements.txt"]
+    ] + [(_parse_pyproject, entry) for entry in manifests["pyproject.toml"]]
+    for parse, (manifest, rel) in python_manifests:
+        names = parse(manifest)
         for name, exists in _lookup(names, pypi_exists, pypi_workers):
             suspect = _typosquat_finding(
                 name, POPULAR_PYPI, rel, "PyPI", KNOWN_LEGIT_PYPI

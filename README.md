@@ -3,8 +3,8 @@
 A CLI that audits a codebase for the failure modes AI coding agents (Claude
 Code, Cursor, etc.) are known to produce:
 
-- **Slopsquatting** — dependencies in `package.json` / `requirements.txt`
-  that don't actually exist on npm / PyPI (hallucinated package names).
+- **Slopsquatting** — dependencies in `package.json` / `requirements.txt` /
+  `pyproject.toml` (`[project]` dependencies and optional-dependencies) that don't actually exist on npm / PyPI (hallucinated package names).
 - **Hardcoded secrets** — AWS keys, private key headers, Slack/GitHub
   tokens, and other high-entropy credential-shaped strings committed to
   source.
