@@ -1,5 +1,6 @@
-"""Insecure IaC defaults check: Terraform open security groups / public
-buckets, Kubernetes root or privileged containers."""
+"""Insecure IaC defaults check: Terraform open security groups (IPv4/IPv6),
+public buckets and databases; Kubernetes root, privileged, privilege-escalating
+or host-namespace containers."""
 
 import re
 from pathlib import Path
@@ -24,6 +25,14 @@ _TF_PATTERNS = [
         re.compile(r'block_public_acls\s*=\s*false'),
         "S3 bucket public-access block disabled",
     ),
+    (
+        re.compile(r'ipv6_cidr_blocks\s*=\s*\[[^\]]*"::/0"[^\]]*\]'),
+        "security group rule open to ::/0 (all IPv6 addresses)",
+    ),
+    (
+        re.compile(r'publicly_accessible\s*=\s*true\b'),
+        "database instance is publicly accessible (publicly_accessible = true)",
+    ),
 ]
 
 _K8S_PATTERNS = [
@@ -34,6 +43,18 @@ _K8S_PATTERNS = [
     (
         re.compile(r'privileged:\s*true'),
         "container running in privileged mode",
+    ),
+    (
+        re.compile(r'hostNetwork:\s*true\b'),
+        "pod shares the host network namespace (hostNetwork: true)",
+    ),
+    (
+        re.compile(r'hostPID:\s*true\b'),
+        "pod shares the host PID namespace (hostPID: true)",
+    ),
+    (
+        re.compile(r'allowPrivilegeEscalation:\s*true\b'),
+        "container allows privilege escalation (allowPrivilegeEscalation: true)",
     ),
 ]
 
