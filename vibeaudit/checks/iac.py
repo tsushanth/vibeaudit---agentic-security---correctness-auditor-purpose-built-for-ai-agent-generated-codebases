@@ -6,11 +6,10 @@ import re
 from pathlib import Path
 
 from ..report import Finding, is_ignored
+from .secrets import iter_source_files
 
 # Number of findings skipped via `vibeaudit:ignore` during the last check() call.
 suppressed_count = 0
-
-_SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv"}
 
 _TF_PATTERNS = [
     (
@@ -86,12 +85,7 @@ def check(path):
     suppressed_count = 0
     root = Path(path)
     findings = []
-    for file_path in root.rglob("*"):
-        if not file_path.is_file():
-            continue
-        if any(part in _SKIP_DIRS for part in file_path.parts):
-            continue
-
+    for file_path in iter_source_files(root, (".tf", ".yaml", ".yml")):
         if file_path.suffix == ".tf":
             findings.extend(_scan_lines(file_path, root, _TF_PATTERNS))
         elif file_path.suffix in (".yaml", ".yml"):

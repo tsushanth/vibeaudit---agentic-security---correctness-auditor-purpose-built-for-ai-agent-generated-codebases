@@ -29,6 +29,15 @@ def test_ignore_marker_suppresses_iac_finding(tmp_path):
     assert iac.suppressed_count == 0
 
 
+def test_vendored_and_binary_iac_files_are_skipped(tmp_path):
+    line = 'cidr_blocks = ["0.0.0.0/0"]\n'
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "node_modules" / "a.tf").write_text(line)
+    (tmp_path / "b.tf").write_bytes(b"\0" + line.encode())
+    (tmp_path / "c.tf").write_text(line)
+    assert [f.file for f in iac.check(tmp_path)] == ["c.tf"]
+
+
 def test_clean_commit_has_no_findings():
     findings = iac.check(FIXTURES / "demo_clean_commit")
     assert findings == []

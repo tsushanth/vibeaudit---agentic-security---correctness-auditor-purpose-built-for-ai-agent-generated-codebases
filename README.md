@@ -12,6 +12,11 @@ Code, Cursor, etc.) are known to produce:
   public S3 bucket ACLs and `publicly_accessible = true` databases
   (Terraform), and root/privileged containers, `allowPrivilegeEscalation`,
   `hostNetwork` and `hostPID` (Kubernetes manifests).
+
+  The secrets and IaC scans never descend into `node_modules`, `.venv`,
+  `venv`, `.git` or `__pycache__`, and skip binary files (a NUL byte in the
+  first 8 KB) and files over 1 MB, so a secret inside such a file is not
+  reported.
 - **Intent-violating logic** — code whose behavior contradicts what its own
   commit message or docstring says it should do (via one Claude API call;
   the only check that needs semantic judgment rather than a pattern match).
