@@ -1,6 +1,7 @@
 """Hardcoded-secret check: regex scan for common credential shapes."""
 
 import math
+import os
 import re
 from collections import Counter
 from pathlib import Path
@@ -11,6 +12,39 @@ from ..report import Finding, is_ignored
 suppressed_count = 0
 
 _SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv"}
+
+# Files larger than this are skipped (generated bundles, lockfiles, dumps).
+# Kept generous on purpose: a secret inside a bigger file would be missed.
+MAX_FILE_BYTES = 1024 * 1024
+# A NUL byte in the first chunk marks a file as binary; binary files are skipped.
+_BINARY_SNIFF_BYTES = 8192
+
+
+def _is_scannable(file_path):
+    try:
+        if file_path.stat().st_size > MAX_FILE_BYTES:
+            return False
+        with open(file_path, "rb") as fh:
+            return b"\0" not in fh.read(_BINARY_SNIFF_BYTES)
+    except OSError:
+        return False
+
+
+def iter_source_files(root, suffixes=None):
+    """Yield text files under root in sorted order.
+
+    Prunes _SKIP_DIRS before descending, so vendored trees are never walked,
+    and skips files over MAX_FILE_BYTES or with a NUL byte in the first 8 KB.
+    If suffixes is given, only files with one of those suffixes are yielded.
+    """
+    for dirpath, dirnames, files in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS)
+        for name in sorted(files):
+            file_path = Path(dirpath) / name
+            if suffixes is not None and file_path.suffix not in suffixes:
+                continue
+            if file_path.is_file() and _is_scannable(file_path):
+                yield file_path
 
 _PATTERNS = [
     ("aws access key id", re.compile(r"AKIA[0-9A-Z]{16}")),
@@ -92,11 +126,7 @@ def check(path):
     suppressed_count = 0
     root = Path(path)
     findings = []
-    for file_path in root.rglob("*"):
-        if not file_path.is_file():
-            continue
-        if any(part in _SKIP_DIRS for part in file_path.parts):
-            continue
+    for file_path in iter_source_files(root):
         file_findings, suppressed = _scan_file(file_path, root)
         findings.extend(file_findings)
         suppressed_count += suppressed
