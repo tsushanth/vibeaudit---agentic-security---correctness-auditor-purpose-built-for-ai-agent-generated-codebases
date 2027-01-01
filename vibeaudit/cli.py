@@ -1,4 +1,4 @@
-"""Entry point: `python -m vibeaudit scan [--path PATH] [--commit COMMIT | --staged --message MSG] [--format text|json|sarif] [--fail-on high|medium|low]`."""
+"""Entry point: `python -m vibeaudit scan [--path PATH] [--commit COMMIT] [--base REF | --staged --message MSG] [--format text|json|sarif] [--fail-on high|medium|low]`."""
 
 import argparse
 import sys
@@ -18,7 +18,14 @@ def build_parser():
     scan = subparsers.add_parser("scan", help="scan a directory / commit")
     scan.add_argument("--path", default=".", help="directory to scan (default: current directory)")
     scan.add_argument("--commit", default="HEAD", help="commit to use for the intent check (default: HEAD)")
-    scan.add_argument(
+    source = scan.add_mutually_exclusive_group()
+    source.add_argument(
+        "--base",
+        metavar="REF",
+        help="run the intent check on everything --commit adds since it branched from REF, "
+             "e.g. main; the static checks still scan the whole --path directory",
+    )
+    source.add_argument(
         "--staged",
         action="store_true",
         help="use the staged diff (git diff --cached) for the intent check, e.g. in a "
@@ -42,6 +49,7 @@ def build_parser():
 
 
 def run_scan(args):
+    base = getattr(args, "base", None)  # callers may pass a Namespace without it
     findings = []
     findings.extend(packages.check(args.path))
     findings.extend(secrets.check(args.path))
@@ -57,9 +65,14 @@ def run_scan(args):
             if args.staged:
                 message = args.message
                 diff = git_utils.get_staged_diff(args.path)
+            elif base is not None:
+                message = git_utils.get_range_messages(base, args.commit, args.path)
+                diff = git_utils.get_range_diff(base, args.commit, args.path)
             else:
                 message = git_utils.get_commit_message(args.commit, args.path)
                 diff = git_utils.get_commit_diff(args.commit, args.path)
+            if not diff.strip():
+                print("warning: the selected diff is empty, intent check had nothing to review", file=sys.stderr)
             findings.extend(intent.check(message, diff))
         except intent.IntentCheckSkipped as e:
             print(f"warning: skipping intent check ({e})", file=sys.stderr)

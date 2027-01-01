@@ -47,6 +47,13 @@ python -m vibeaudit scan --path <directory> --commit HEAD
 - `--path` — directory to scan (default: `.`)
 - `--commit` — commit to diff/read the message from, for the intent check
   (default: `HEAD`). Ignored if `--path` isn't inside a git repo.
+- `--base REF` — run the intent check on a whole branch: the diff from the
+  merge base of `REF` and `--commit`, with all non-merge commit messages in
+  between (e.g. `--base main`). Cannot be combined with `--staged`. The
+  static checks still scan the whole `--path` directory, not just the
+  branch's changes. CI needs enough git history to contain `REF` and the
+  merge base (a shallow clone may not); otherwise the intent check is skipped
+  with a warning. Large branches cost more tokens.
 - `--staged` — use the staged diff (`git diff --cached`) instead of a commit
   for the intent check. The static checks still scan the whole `--path`
   directory, not just staged files.
@@ -71,6 +78,8 @@ suppressions stay visible.
 The intent check requires `ANTHROPIC_API_KEY` to be set in the environment.
 If it isn't set (or the target directory isn't a git repo), that one check
 is skipped with a warning on stderr — the other three checks still run.
+An empty diff (e.g. a clean merge commit without `--base`) also prints a
+warning, because the intent check had nothing to review.
 
 ### As a pre-commit hook
 
