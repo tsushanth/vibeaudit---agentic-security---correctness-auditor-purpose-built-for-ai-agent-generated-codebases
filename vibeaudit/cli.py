@@ -49,6 +49,7 @@ def build_parser():
 
 
 def run_scan(args):
+    base = getattr(args, "base", None)  # callers may pass a Namespace without it
     findings = []
     findings.extend(packages.check(args.path))
     findings.extend(secrets.check(args.path))
@@ -64,9 +65,9 @@ def run_scan(args):
             if args.staged:
                 message = args.message
                 diff = git_utils.get_staged_diff(args.path)
-            elif args.base is not None:
-                message = git_utils.get_range_messages(args.base, args.commit, args.path)
-                diff = git_utils.get_range_diff(args.base, args.commit, args.path)
+            elif base is not None:
+                message = git_utils.get_range_messages(base, args.commit, args.path)
+                diff = git_utils.get_range_diff(base, args.commit, args.path)
             else:
                 message = git_utils.get_commit_message(args.commit, args.path)
                 diff = git_utils.get_commit_diff(args.commit, args.path)
