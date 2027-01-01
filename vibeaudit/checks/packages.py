@@ -171,15 +171,37 @@ def _parse_package_json(path):
     return names
 
 
+# Python requirements that pip fetches from somewhere other than PyPI.
+_NON_PYPI_RE = re.compile(
+    r"""\s*(?:
+        [A-Za-z][A-Za-z0-9+.\-]*:                # git+https:, file:, C: drive
+      | [./~\\]                                  # ./path, ../path, /path, ~/path
+      | [A-Za-z0-9_.\-]+/                        # libs/foo
+      | [A-Za-z0-9_.\-]+\s*(?:\[[^\]]*\])?\s*@   # name @ url, name[extra] @ url
+      | \S+\.(?:whl|zip|tgz|tar(?:\.\w+)?)(?:\[|\s|$)  # local wheel or archive
+    )""",
+    re.VERBOSE | re.IGNORECASE,
+)
+
+
+def _pypi_target_name(spec):
+    """Return the PyPI name to look up for a requirement, or None to skip it."""
+    spec = spec.split(";", 1)[0]  # drop environment markers
+    if _NON_PYPI_RE.match(spec):
+        return None
+    match = _REQ_LINE_RE.match(spec)
+    return match.group(1) if match else None
+
+
 def _parse_requirements_txt(path):
     names = []
     for line in path.read_text().splitlines():
         line = line.strip()
         if not line or line.startswith("#") or line.startswith("-"):
             continue
-        match = _REQ_LINE_RE.match(line)
-        if match:
-            names.append(match.group(1))
+        name = _pypi_target_name(line)
+        if name:
+            names.append(name)
     return names
 
 
@@ -211,9 +233,9 @@ def _parse_pyproject(path):
                 specs.extend(group)
     names = []
     for spec in specs:
-        match = _REQ_LINE_RE.match(spec) if isinstance(spec, str) else None
-        if match:
-            names.append(match.group(1))
+        name = _pypi_target_name(spec) if isinstance(spec, str) else None
+        if name:
+            names.append(name)
     return names
 
 

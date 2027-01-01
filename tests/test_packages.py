@@ -296,3 +296,43 @@ def test_malformed_pyproject_is_ignored(tmp_path):
 
     assert packages.check(tmp_path, npm_exists=fake_npm_exists, pypi_exists=pypi) == []
     assert looked_up == []
+
+
+@pytest.mark.parametrize("manifest", ["requirements.txt", "pyproject.toml"])
+def test_python_direct_references_are_not_looked_up(tmp_path, manifest):
+    specs = [
+        "git+https://example.com/acme/tool.git@main#egg=tool",
+        "https://example.com/tool-1.0.tar.gz",
+        "file:///opt/tool",
+        "./libs/foo",
+        "../foo",
+        "/opt/foo",
+        "libs/foo",
+        "foo-1.0-py3-none-any.whl",
+        "foo-1.0.tar.gz ; python_version > '3.8'",
+        "mylib @ git+https://example.com/acme/mylib.git",
+        "mylib[extra] @ https://example.com/mylib.zip ; python_version > '3.8'",
+        "mylib@https://example.com/mylib.zip",
+        # Similar-looking registry requirements are still checked.
+        "requests[socks]>=2 ; python_version > '3.8'",
+        "zope.interface~=6.0",
+        "fake-pkg==1.0  # see https://example.com/a @ b.whl",
+    ]
+    if manifest == "pyproject.toml":
+        pytest.importorskip("tomllib")
+        # A JSON list of these strings is also a valid TOML array.
+        text = f"[project]\ndependencies = {json.dumps(specs)}\n"
+    else:
+        text = "\n".join(specs) + "\n"
+    (tmp_path / manifest).write_text(text)
+    looked_up = []
+
+    def pypi(name):
+        looked_up.append(name)
+        return name != "fake-pkg"
+
+    findings = packages.check(tmp_path, npm_exists=fake_npm_exists, pypi_exists=pypi)
+    assert looked_up == ["requests", "zope.interface", "fake-pkg"]
+    assert [f.message for f in findings] == [
+        'PyPI package "fake-pkg" does not exist on PyPI'
+    ]
