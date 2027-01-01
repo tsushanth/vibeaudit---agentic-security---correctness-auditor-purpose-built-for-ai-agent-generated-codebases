@@ -1,3 +1,7 @@
+import subprocess
+
+import pytest
+
 from vibeaudit import cli, git_utils, report
 from vibeaudit.checks import iac, intent, packages, secrets
 
@@ -42,6 +46,90 @@ def test_default_uses_commit(monkeypatch):
     _stub(monkeypatch, calls)
     assert cli.main(["scan"]) == 0
     assert calls == [("commit msg", "COMMIT DIFF")]
+
+
+def _git(repo, *args):
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+         "-c", "core.hooksPath=/dev/null", *args],
+        cwd=repo, check=True, capture_output=True,
+    )
+
+
+def _commit(repo, name):
+    (repo / name).write_text(name + "\n")
+    _git(repo, "add", name)
+    _git(repo, "commit", "-m", f"add {name}")
+
+
+def _branch_repo(repo):
+    """`trunk` and `feature` diverge after one commit; feature has two commits of its own."""
+    _git(repo, "init")
+    _git(repo, "checkout", "-b", "trunk")
+    _commit(repo, "root.txt")
+    _git(repo, "checkout", "-b", "feature")
+    _commit(repo, "one.txt")
+    _commit(repo, "two.txt")
+    _git(repo, "checkout", "trunk")
+    _commit(repo, "trunk.txt")
+    _git(repo, "checkout", "feature")
+
+
+def _stub_keeping_git(monkeypatch, calls):
+    """Like _stub, but with the real git helpers."""
+    names = ("is_git_repo", "get_staged_diff", "get_commit_message", "get_commit_diff")
+    real = {name: getattr(git_utils, name) for name in names}
+    _stub(monkeypatch, calls)
+    for name, func in real.items():
+        monkeypatch.setattr(git_utils, name, func)
+
+
+def test_base_covers_whole_branch(monkeypatch, tmp_path):
+    calls = []
+    _stub_keeping_git(monkeypatch, calls)
+    _branch_repo(tmp_path)
+    assert cli.main(["scan", "--path", str(tmp_path), "--base", "trunk"]) == 0
+    [(message, diff)] = calls
+    assert message.split("\n\n") == ["add one.txt", "add two.txt"]
+    assert "+one.txt" in diff and "+two.txt" in diff
+    assert "root.txt" not in diff and "trunk.txt" not in diff
+
+
+def test_clean_merge_warns_without_base_and_is_covered_with_it(monkeypatch, tmp_path, capsys):
+    calls = []
+    _stub_keeping_git(monkeypatch, calls)
+    _branch_repo(tmp_path)
+    _git(tmp_path, "checkout", "trunk")
+    _git(tmp_path, "merge", "--no-ff", "-m", "merge feature", "feature")
+    assert cli.main(["scan", "--path", str(tmp_path)]) == 0
+    assert "nothing to review" in capsys.readouterr().err
+    calls.clear()
+    assert cli.main(["scan", "--path", str(tmp_path), "--base", "HEAD^1"]) == 0
+    assert "nothing to review" not in capsys.readouterr().err
+    assert "merge feature" not in calls[0][0]
+    assert "+one.txt" in calls[0][1] and "+two.txt" in calls[0][1]
+
+
+@pytest.mark.parametrize("base", ["--base=no-such-ref", "--base=--output=pwned", "--base="])
+def test_bad_base_skips_intent_but_static_checks_run(monkeypatch, tmp_path, capsys, base):
+    calls = []
+    _stub_keeping_git(monkeypatch, calls)
+    _branch_repo(tmp_path)
+    finding = report.Finding(category="secret", severity="high", file="a.py", message="entropy match", line=1)
+    monkeypatch.setattr(secrets, "check", lambda path: [finding])
+    assert cli.main(["scan", "--path", str(tmp_path), base]) == 1
+    captured = capsys.readouterr()
+    assert calls == []
+    assert "skipping intent check" in captured.err
+    assert "entropy match" in captured.out
+    assert not list(tmp_path.glob("pwned*"))
+
+
+def test_base_and_staged_are_mutually_exclusive(capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.main(["scan", "--base", "main", "--staged"])
+    assert e.value.code == 2
+    assert "not allowed with" in capsys.readouterr().err
 
 
 def _with_finding(monkeypatch, severity):
