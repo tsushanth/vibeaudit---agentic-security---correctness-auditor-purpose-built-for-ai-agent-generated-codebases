@@ -1,6 +1,7 @@
 """Entry point: `python -m vibeaudit scan [--path PATH] [--commit COMMIT | --staged --message MSG] [--format text|json|sarif] [--fail-on high|medium|low]`."""
 
 import argparse
+import os
 import sys
 
 from . import git_utils, report
@@ -42,6 +43,11 @@ def build_parser():
 
 
 def run_scan(args):
+    # os.walk silently yields nothing for a bad path, which would look like a clean audit.
+    if not os.path.isdir(args.path):
+        print(f"error: --path does not exist or is not a directory: {args.path}", file=sys.stderr)
+        return 2
+
     findings = []
     findings.extend(packages.check(args.path))
     findings.extend(secrets.check(args.path))

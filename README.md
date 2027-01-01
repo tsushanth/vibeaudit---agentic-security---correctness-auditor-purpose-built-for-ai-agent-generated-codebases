@@ -59,7 +59,10 @@ python -m vibeaudit scan --path <directory> --commit HEAD
 
 Exit code is `1` if any finding at or above the `--fail-on` severity was
 reported, `0` otherwise (so it's usable as a CI gate). For example,
-`--fail-on high` blocks only on high-severity findings.
+`--fail-on high` blocks only on high-severity findings. Exit code is `2` for
+usage errors, including a `--path` that doesn't exist or isn't a directory;
+nothing is scanned and the error goes to stderr. Pipelines that used to pass
+with a wrong `--path` will now fail.
 
 To accept a reviewed false positive from the secrets or IaC check (a test
 fixture, a docs example, a deliberately public resource), add a comment

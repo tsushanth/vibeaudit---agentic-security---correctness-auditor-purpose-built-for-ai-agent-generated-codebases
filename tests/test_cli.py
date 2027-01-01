@@ -1,3 +1,5 @@
+import pytest
+
 from vibeaudit import cli, git_utils, report
 from vibeaudit.checks import iac, intent, packages, secrets
 
@@ -64,3 +66,20 @@ def test_default_fails_on_any_finding(monkeypatch):
 def test_fail_on_high_fails_on_high(monkeypatch):
     _with_finding(monkeypatch, "high")
     assert cli.main(["scan", "--fail-on", "high"]) == 1
+
+
+@pytest.mark.parametrize("fmt", ["text", "json"])
+@pytest.mark.parametrize("name", ["missing", "file.py"])
+def test_path_not_a_directory_exits_2(tmp_path, capsys, name, fmt):
+    (tmp_path / "file.py").write_text("x = 1\n")
+    path = str(tmp_path / name)
+    assert cli.main(["scan", "--path", path, "--format", fmt]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert path in captured.err
+
+
+def test_empty_directory_reports_no_findings(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(git_utils, "is_git_repo", lambda path: False)
+    assert cli.main(["scan", "--path", str(tmp_path)]) == 0
+    assert "No findings." in capsys.readouterr().out
