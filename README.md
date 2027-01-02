@@ -5,6 +5,8 @@ Code, Cursor, etc.) are known to produce:
 
 - **Slopsquatting** — dependencies in `package.json` / `requirements.txt` /
   `pyproject.toml` (`[project]` dependencies and optional-dependencies) that don't actually exist on npm / PyPI (hallucinated package names).
+  Git, URL and local path dependencies don't come from a registry, so they
+  are not checked.
 - **Hardcoded secrets** — AWS keys, private key headers, Slack/GitHub
   tokens, and other high-entropy credential-shaped strings committed to
   source.
